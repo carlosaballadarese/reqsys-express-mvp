@@ -73,7 +73,19 @@ export async function GET(
   // por_item=[] y oc_recibida_100=true (vacuamente, nada pendiente de recibir).
   const cobertura_recepcion = await calcularCoberturaRecepcionOC(id)
 
-  return NextResponse.json({ oc, items: itemsOrigen, cobertura_recepcion, ...(nps_origen ? { nps_origen } : {}) })
+  // Spec: Historial de Estados (bitácora) de la OC — reutiliza `auditoria`
+  // (ya escrita por cada endpoint que muta registro_compras: crear, editar,
+  // enviar a aprobación, aprobar/rechazar, cambiar estado, cancelar, agregar/
+  // quitar línea, consolidar) en vez de una tabla dedicada como historial_np/
+  // historial_oca — evita duplicar escrituras en esos 9 puntos.
+  const { data: historial } = await adminClient()
+    .from('auditoria')
+    .select('id, created_at, usuario_nombre, usuario_email, accion, referencia, detalle')
+    .eq('entidad', 'orden_compra')
+    .eq('entidad_id', id)
+    .order('created_at', { ascending: true })
+
+  return NextResponse.json({ oc, items: itemsOrigen, cobertura_recepcion, historial: historial ?? [], ...(nps_origen ? { nps_origen } : {}) })
 }
 
 export async function PUT(

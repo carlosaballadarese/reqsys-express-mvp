@@ -4936,6 +4936,8 @@ describe('GET /api/compras/ordenes/[id] — HU-016 nps_origen', () => {
       // Spec: HU-047 — calcularCoberturaRecepcionOC() consulta esta tabla; sin
       // documentos de Ingreso reales en este fixture, devuelve vacío.
       if (table === 'documentos_ingreso_items') return chainFor([])
+      // Spec: Historial de Estados de la OC — bitácora vía auditoria (sin filas en este fixture).
+      if (table === 'auditoria') return chainFor([])
       throw new Error(`tabla no mockeada: ${table}`)
     })
     const res = await GET(makeRequest('http://localhost/api/compras/ordenes/oc-multi'), { params: Promise.resolve({ id: 'oc-multi' }) })
@@ -4958,6 +4960,7 @@ describe('GET /api/compras/ordenes/[id] — HU-016 nps_origen', () => {
       if (table === 'items_np')         return chainFor([{ id: 'item-x', nota_pedido_id: 'np-single', linea: 7 }])
       if (table === 'notas_pedido')     return chainFor([{ id: 'np-single', numero: 'NP-2026-0200' }])
       if (table === 'documentos_ingreso_items') return chainFor([])
+      if (table === 'auditoria') return chainFor([])
       throw new Error(`tabla no mockeada: ${table}`)
     })
     const res = await GET(makeRequest('http://localhost/api/compras/ordenes/oc-single'), { params: Promise.resolve({ id: 'oc-single' }) })
@@ -4972,6 +4975,7 @@ describe('GET /api/compras/ordenes/[id] — HU-016 nps_origen', () => {
       if (table === 'registro_compras') return chainFor([], { id: 'oc-manual', numero_oc: 'OC-2026-0302', nota_pedido_id: null })
       if (table === 'items_oc')         return chainFor([{ item_np_id: null }])
       if (table === 'documentos_ingreso_items') return chainFor([])
+      if (table === 'auditoria') return chainFor([])
       throw new Error(`tabla no mockeada: ${table}`)
     })
     const res = await GET(makeRequest('http://localhost/api/compras/ordenes/oc-manual'), { params: Promise.resolve({ id: 'oc-manual' }) })

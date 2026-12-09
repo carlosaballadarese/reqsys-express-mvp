@@ -114,6 +114,18 @@ type NPItem = {
   np_numero: string
 }
 
+// Spec: Historial de Estados de la OC — fila cruda de `auditoria` filtrada
+// por entidad_id en el GET (ver app/api/compras/ordenes/[id]/route.ts).
+type Historial = {
+  id: string
+  created_at: string
+  usuario_nombre: string | null
+  usuario_email: string | null
+  accion: string
+  referencia: string | null
+  detalle: Record<string, unknown> | null
+}
+
 // Hotfix de producción (2026-11-07): el PUT de edición devuelve códigos de
 // error crudos (ver app/api/compras/ordenes/[id]/route.ts) que antes se
 // mostraban tal cual al usuario (ej. "justificacion_requerida", sin ningún
@@ -184,6 +196,96 @@ const ESTADO_BADGE: Record<string, string> = {
 }
 
 const TIPOS_ITEM = ['BIENES', 'SERVICIOS']
+
+// Spec: Historial de Estados — etiquetas/colores/íconos por acción de
+// auditoría de OC, mismo criterio visual que HISTORIAL_ICON/LABEL de NP.
+const HISTORIAL_LABEL: Record<string, string> = {
+  crear_oc:             'Creada',
+  convertir_np_a_oc:    'Generada desde NP',
+  consolidar_np_a_oc:   'Generada (consolidada)',
+  editar_oc:            'Editada',
+  oc_linea_agregada:    'Línea agregada',
+  oc_linea_quitada:     'Línea quitada',
+  enviar_aprobacion_oc: 'Enviada a aprobación',
+  aprobar_oc:           'Aprobada',
+  rechazar_oc:          'Rechazada',
+  cambiar_estado_oc:    'Cambio de estado',
+  cancelar_oc:          'Cancelada',
+}
+
+const HISTORIAL_BADGE: Record<string, string> = {
+  crear_oc:             'bg-slate-100 text-slate-700',
+  convertir_np_a_oc:    'bg-slate-100 text-slate-700',
+  consolidar_np_a_oc:   'bg-slate-100 text-slate-700',
+  editar_oc:            'bg-yellow-100 text-yellow-800',
+  oc_linea_agregada:    'bg-teal-100 text-teal-700',
+  oc_linea_quitada:     'bg-slate-100 text-slate-600',
+  enviar_aprobacion_oc: 'bg-blue-100 text-blue-800',
+  aprobar_oc:           'bg-green-100 text-green-800',
+  rechazar_oc:          'bg-red-100 text-red-800',
+  cambiar_estado_oc:    'bg-purple-100 text-purple-800',
+  cancelar_oc:          'bg-red-100 text-red-800',
+}
+
+const HISTORIAL_ICON: Record<string, string> = {
+  crear_oc:             '+',
+  convertir_np_a_oc:    '+',
+  consolidar_np_a_oc:   '+',
+  editar_oc:            '✎',
+  oc_linea_agregada:    '+',
+  oc_linea_quitada:     '−',
+  enviar_aprobacion_oc: '→',
+  aprobar_oc:           '✓',
+  rechazar_oc:          '✗',
+  cambiar_estado_oc:    '↻',
+  cancelar_oc:          '✗',
+}
+
+// Deriva una segunda línea legible a partir del `detalle` JSON ya guardado
+// por cada endpoint (ver registrarAuditoria en los 9 puntos que mutan OC) —
+// sin inventar datos nuevos, solo traduciendo lo que ya se audita.
+function notaAuditoriaOC(h: Historial): string | null {
+  const d = h.detalle ?? {}
+  switch (h.accion) {
+    case 'aprobar_oc':
+    case 'rechazar_oc':
+    case 'cancelar_oc': {
+      const motivo = d.motivo
+      return typeof motivo === 'string' && motivo.trim() ? motivo : null
+    }
+    case 'cambiar_estado_oc': {
+      const anterior = typeof d.estado_anterior === 'string' ? d.estado_anterior : null
+      const nuevo    = typeof d.estado_nuevo === 'string' ? d.estado_nuevo : null
+      if (!anterior && !nuevo) return null
+      const de = anterior ? (ESTADO_LABEL[anterior] ?? anterior) : '—'
+      const a  = nuevo    ? (ESTADO_LABEL[nuevo]    ?? nuevo)    : '—'
+      return `De "${de}" a "${a}"`
+    }
+    case 'enviar_aprobacion_oc': {
+      const aprobador = typeof d.aprobador === 'string' ? d.aprobador : null
+      const total     = typeof d.valor_total === 'number' ? d.valor_total : null
+      if (!aprobador) return null
+      return `Aprobador: ${aprobador}${total !== null ? ` · Total: $${total.toFixed(2)}` : ''}`
+    }
+    case 'oc_linea_agregada':
+    case 'oc_linea_quitada': {
+      const desc = typeof d.descripcion === 'string' ? d.descripcion : null
+      const cant = d.cantidad
+      if (!desc) return null
+      return `${desc}${cant !== undefined && cant !== null ? ` (cantidad ${cant})` : ''}`
+    }
+    case 'consolidar_np_a_oc': {
+      const nps = Array.isArray(d.numeros_np) ? d.numeros_np.join(', ') : null
+      return nps ? `NPs: ${nps}` : null
+    }
+    case 'convertir_np_a_oc': {
+      const np = typeof d.numero_np === 'string' ? d.numero_np : null
+      return np ? `NP: ${np}` : null
+    }
+    default:
+      return null
+  }
+}
 
 // ─── Autocomplete proveedor ───────────────────────────────────────────────────
 
@@ -385,6 +487,9 @@ export default function DetalleOCPage() {
   const [bodegasRecepcion, setBodegasRecepcion] = useState<{ id: string; nombre: string }[]>([])
   const [bodegaIdRecepcion, setBodegaIdRecepcion] = useState('')
 
+  // Spec: Historial de Estados — bitácora de la OC
+  const [historial, setHistorial] = useState<Historial[]>([])
+
   useEffect(() => {
     fetch('/api/compras/bodega/bodegas').then((r) => r.json()).then((d) => setBodegasRecepcion(Array.isArray(d) ? d : [])).catch(() => {})
   }, [])
@@ -400,6 +505,7 @@ export default function DetalleOCPage() {
         setOc({ ...data.oc, nps_origen: data.nps_origen })
         setItems(data.items)
         setCoberturaRecepcion(data.cobertura_recepcion ?? null)
+        setHistorial(data.historial ?? [])
         setNuevoEstado(data.oc.estado_oc)
         setCargando(false)
       })
@@ -1201,6 +1307,48 @@ export default function DetalleOCPage() {
                 </CardContent>
               </Card>
             )}
+
+            {/* Spec: Historial de Estados — bitácora de la OC */}
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base text-slate-700">Historial de Estados</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {historial.length === 0 ? (
+                  <p className="text-slate-400 text-sm">Sin historial registrado.</p>
+                ) : (
+                  <div className="space-y-0">
+                    {historial.map((h, i) => {
+                      const nota = notaAuditoriaOC(h)
+                      return (
+                        <div key={h.id} className="flex gap-4">
+                          <div className="flex flex-col items-center">
+                            <div className="w-8 h-8 rounded-full bg-white border-2 border-slate-200 flex items-center justify-center text-sm shrink-0">
+                              {HISTORIAL_ICON[h.accion] ?? '•'}
+                            </div>
+                            {i < historial.length - 1 && <div className="w-0.5 flex-1 bg-slate-200 my-1" />}
+                          </div>
+                          <div className="pb-4 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${HISTORIAL_BADGE[h.accion] ?? 'bg-slate-100 text-slate-700'}`}>
+                                {HISTORIAL_LABEL[h.accion] ?? h.accion.replace(/_/g, ' ')}
+                              </span>
+                              <span className="text-xs text-slate-400">
+                                {new Date(h.created_at).toLocaleString('es-VE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                            {(h.usuario_nombre || h.usuario_email) && (
+                              <p className="text-xs text-slate-500 mt-0.5">{h.usuario_nombre}{h.usuario_email ? ` · ${h.usuario_email}` : ''}</p>
+                            )}
+                            {nota && <p className="text-sm text-slate-700 mt-1">{nota}</p>}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </>
         )}
 
