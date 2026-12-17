@@ -224,38 +224,63 @@ export default function NuevaNotaPedido() {
   })
 
   useEffect(() => {
-    async function loadCatalogs() {
+    // Cada catálogo se carga de forma independiente (Promise.allSettled, no
+    // Promise.all): un fallo transitorio de red en UNO solo de los 4 fetches
+    // (ej. timeout en /proveedores por una red lenta) ya no debe impedir que
+    // los otros 3 se apliquen — con Promise.all, cualquier rechazo tumbaba
+    // los 4 de una vez y el combo de Área quedaba completamente vacío, sin
+    // ningún error visible al usuario (bug real reportado, Génesis Espín
+    // Aguilar, TTHH, 2026-12-17 — el endpoint de áreas en sí respondía bien).
+    async function loadAreas() {
       try {
-        const [resAreas, resUnidades, resPerfil, resProveedores] = await Promise.all([
-          fetch('/api/compras/areas'),
-          fetch('/api/compras/unidades'),
-          fetch('/api/auth/perfil'),
-          fetch('/api/compras/proveedores?activo=true&limit=200'),
-        ])
-        if (resAreas.ok)    setAreas(await resAreas.json())
-        if (resUnidades.ok) setUnidades(await resUnidades.json())
-        if (resPerfil.ok) {
-          const p = await resPerfil.json()
+        const res = await fetch('/api/compras/areas')
+        if (res.ok) setAreas(await res.json())
+      } catch (err) {
+        console.error('Error cargando áreas:', err)
+      }
+    }
+    async function loadUnidades() {
+      try {
+        const res = await fetch('/api/compras/unidades')
+        if (res.ok) setUnidades(await res.json())
+      } catch (err) {
+        console.error('Error cargando unidades:', err)
+      }
+    }
+    async function loadPerfil() {
+      try {
+        const res = await fetch('/api/auth/perfil')
+        if (res.ok) {
+          const p = await res.json()
           setPuedeVerPrecio(['compras', 'admin', 'asistente_compras'].includes(p.rol ?? ''))
           // Spec: SC-002 CA-01 — precarga el área del perfil (sigue editable).
           // No se aplica setValue() aquí directo: en este punto `areas` puede
           // no haberse re-renderizado todavía en el DOM (setAreas de arriba es
           // un setState async), y un <select> ignora en silencio un value que
           // no coincide con ninguna <option> existente — el campo quedaba
-          // vacío para siempre pese a tener el dato correcto en el perfil
-          // (bug real reportado, Génesis Espín Aguilar, TTHH, 2026-12-17).
+          // vacío para siempre pese a tener el dato correcto en el perfil.
           // Se difiere a un useEffect que depende de `areas` ya poblado.
           if (p.area_id) setAreaIdPerfilPendiente(p.area_id)
         }
-        if (resProveedores.ok) {
-          const data = await resProveedores.json()
+      } catch (err) {
+        console.error('Error cargando perfil:', err)
+      }
+    }
+    async function loadProveedores() {
+      try {
+        const res = await fetch('/api/compras/proveedores?activo=true&limit=200')
+        if (res.ok) {
+          const data = await res.json()
           setProveedoresCatalogo((data.proveedores ?? data ?? []).map((p: any) => ({ id: p.id, nombre: p.nombre, ruc: p.ruc ?? null })))
         }
       } catch (err) {
-        console.error('Error cargando catálogos:', err)
+        console.error('Error cargando proveedores:', err)
       }
     }
-    loadCatalogs()
+    loadAreas()
+    loadUnidades()
+    loadPerfil()
+    loadProveedores()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
