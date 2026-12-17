@@ -201,6 +201,9 @@ export default function NuevaNotaPedido() {
   // Spec: coordinador natural del área — se ofrece como opción explícita
   // "Área propia" cuando hay alternativos (en vez del genérico "Automático").
   const [coordinadorDefault, setCoordinadorDefault] = useState<{ id: string; nombre: string } | null>(null)
+  // area_id del perfil, pendiente de aplicar al <select> una vez que `areas`
+  // ya tenga sus <option> reales en el DOM (ver useEffect de precarga abajo).
+  const [areaIdPerfilPendiente, setAreaIdPerfilPendiente] = useState<string | null>(null)
 
   const {
     register,
@@ -235,7 +238,14 @@ export default function NuevaNotaPedido() {
           const p = await resPerfil.json()
           setPuedeVerPrecio(['compras', 'admin', 'asistente_compras'].includes(p.rol ?? ''))
           // Spec: SC-002 CA-01 — precarga el área del perfil (sigue editable).
-          if (p.area_id) setValue('area_id', p.area_id)
+          // No se aplica setValue() aquí directo: en este punto `areas` puede
+          // no haberse re-renderizado todavía en el DOM (setAreas de arriba es
+          // un setState async), y un <select> ignora en silencio un value que
+          // no coincide con ninguna <option> existente — el campo quedaba
+          // vacío para siempre pese a tener el dato correcto en el perfil
+          // (bug real reportado, Génesis Espín Aguilar, TTHH, 2026-12-17).
+          // Se difiere a un useEffect que depende de `areas` ya poblado.
+          if (p.area_id) setAreaIdPerfilPendiente(p.area_id)
         }
         if (resProveedores.ok) {
           const data = await resProveedores.json()
@@ -248,6 +258,17 @@ export default function NuevaNotaPedido() {
     loadCatalogs()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Aplica la precarga del área del perfil recién cuando `areas` ya tiene la
+  // opción real en el DOM — evita el race condition de asignar el value de
+  // un <select> antes de que exista la <option> correspondiente.
+  useEffect(() => {
+    if (!areaIdPerfilPendiente) return
+    if (areas.some(a => a.id === areaIdPerfilPendiente)) {
+      setValue('area_id', areaIdPerfilPendiente)
+      setAreaIdPerfilPendiente(null)
+    }
+  }, [areas, areaIdPerfilPendiente, setValue])
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
 
